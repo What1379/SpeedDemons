@@ -48,6 +48,11 @@ input[type=text] { background: #0b0f1b; color: var(--text); border: 1px solid va
 #controlsHelp { font-size: 11px; color: var(--dim); margin-top: 6px; line-height: 1.4; }
 #prompt { position: absolute; left: 50%; bottom: 90px; transform: translateX(-50%); background: rgba(8,10,18,.82); border: 1px solid var(--gold); border-radius: 12px; padding: 10px 16px; font-weight: 800; pointer-events: none; white-space: nowrap; }
 #prompt kbd { background: var(--gold); color: #111; border-radius: 6px; padding: 2px 8px; margin-right: 8px; font-family: inherit; }
+#afkBox { position: absolute; top: 56px; left: 50%; transform: translateX(-50%); width: min(340px, calc(100% - 24px)); background: rgba(8,10,18,.82); border: 1px solid #42a5f5; border-radius: 12px; padding: 10px 12px; }
+.afk-head { display: flex; justify-content: space-between; font-weight: 800; }
+.afk-head b { color: #42a5f5; }
+.afk-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px; }
+.afk-row .btn { padding: 6px 12px; font-size: 13px; }
 #trialHud { position: absolute; top: 56px; left: 50%; transform: translateX(-50%); text-align: center; background: rgba(8,10,18,.78); border: 1px solid rgba(255,255,255,.15); border-radius: 12px; padding: 8px 18px; pointer-events: none; }
 #trialTime { font-size: 30px; font-weight: 900; font-variant-numeric: tabular-nums; color: var(--gold); }
 #trialName { font-weight: 800; }
@@ -219,6 +224,11 @@ tr.you td { color: var(--gold); }
     <div class="bar"><i id="roamStamina" style="width:100%;background:#42a5f5"></i></div>
     <div id="controlsHelp"><b>WASD</b> move · <b>Shift</b> sprint · <b>E</b> interact · drag to look · scroll to zoom</div>
   </div>
+  <div id="afkBox" hidden>
+    <div class="afk-head"><span>😴 AFK on the treadmill</span><b id="afkXP"></b></div>
+    <div class="bar"><i id="afkBar" style="background:#42a5f5"></i></div>
+    <div class="afk-row"><small id="afkInfo"></small><button class="btn" id="afkStop">Stop</button></div>
+  </div>
   <div id="prompt" hidden><kbd>E</kbd><span id="promptText"></span></div>
   <div id="trialHud" hidden><div id="trialName"></div><div id="trialTime"></div><div id="trialCp"></div><div id="trialDist"></div></div>
   <button class="touch-btn" id="sprintBtn">SPRINT</button>
@@ -362,6 +372,7 @@ tr.you td { color: var(--gold); }
     <div class="actions">
       <button class="btn primary big" id="stTrain">Train</button>
       <button class="btn" id="stUpgrade">Upgrade</button>
+      <button class="btn" id="stAfk" hidden>AFK run</button>
     </div>
   </div>
 </section>

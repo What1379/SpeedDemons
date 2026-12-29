@@ -106,15 +106,17 @@ const App = {
     // gym station
     $('stTrain').onclick = () => this.train(this.station);
     $('stUpgrade').onclick = () => this.upgrade(this.station.id, () => this.openStation(this.station));
+    $('stAfk').onclick = () => this.startAfk();
+    $('afkStop').onclick = () => this.stopAfk();
     $('quitTrain').onclick = () => this.quitTraining();
     $('trainAgain').onclick = () => this.train(this.station);
 
     // shop tabs
     $('shopTabs').onclick = e => { const b = e.target.closest('[data-tab]'); if (b) { this.shopTab = b.dataset.tab; this.renderShop(); } };
 
-    setInterval(() => this.refreshBar(), 1000);
+    setInterval(() => { this.refreshBar(); this.afkTick(); }, 1000);
     this.markTone();
-    if (Profile.load()) { this.enterWorld(); this.connectWorld(); }
+    if (Profile.load()) { this.enterWorld(); this.connectWorld(); this.resumeAfk(); }
     else this.show('create');
     requestAnimationFrame(t => this.loop(t));
   },
@@ -374,7 +376,53 @@ const App = {
     $('stAttr').innerHTML = this.attrRows(s.attr);
     $('stTrain').textContent = `Train · ${ECON.trainCost}⚡`;
     $('stUpgrade').hidden = !next;
+    $('stAfk').hidden = s.id !== 'treadmill';
+    if (s.id === 'treadmill') $('stAfk').textContent = `😴 AFK run · no energy · +${Math.round(60 / ECON.afkSecPerXP * tier.mult)} XP/min`;
     if (next) $('stUpgrade').textContent = `Upgrade to ${next.name} (×${next.mult} XP) · ${next.cost}🪙`;
+  },
+
+  // ---------------------------------------------------------- AFK treadmill
+  startAfk() {
+    Profile.data.afk = { since: Date.now(), units: 0, xp: 0 };
+    Profile.save();
+    World.setAfk('treadmill');
+    this.closePanels();
+    $('afkBox').hidden = false;
+    this.afkTick();
+    this.toast('Your athlete is running on the treadmill. Leave them to it, or move to stop.');
+  },
+  // Picks up a session left running last time, crediting the time the game was closed.
+  resumeAfk() {
+    if (!Profile.data.afk) return;
+    World.setAfk('treadmill');
+    $('afkBox').hidden = false;
+    const before = Profile.data.afk.xp;
+    this.afkTick();
+    const gained = Profile.data.afk.xp - before;
+    if (gained > 0) this.toast(`While you were away your athlete earned +${gained} Stamina XP on the treadmill.`);
+  },
+  afkTick() {
+    const a = Profile.data && Profile.data.afk;
+    if (!a) return;
+    const { ups } = Profile.afkCredit();
+    if (ups) { Sfx.play('perfect'); this.floatText(`Stamina Lv ${Profile.data.attrs.stamina}!`); }
+    const lvl = Profile.data.attrs.stamina, need = xpNeed(lvl);
+    const mins = Math.floor((Date.now() - a.since) / 60000);
+    $('afkXP').textContent = `+${a.xp} XP`;
+    $('afkInfo').textContent = Profile.afkCapped()
+      ? `Worn out after ${ECON.afkMaxHours}h. Stop and start again to keep earning`
+      : `${mins} min · Stamina Lv ${lvl} (${Profile.data.xp.stamina}/${need})`;
+    $('afkBar').style.width = (lvl >= Sim.MAX_LEVEL ? 100 : Profile.data.xp.stamina / need * 100) + '%';
+  },
+  stopAfk() {
+    const a = Profile.data.afk;
+    if (!a) return;
+    this.afkTick();
+    Profile.data.afk = null;
+    Profile.save();
+    World.setAfk(null);
+    $('afkBox').hidden = true;
+    this.toast(`Treadmill session over: +${a.xp} Stamina XP`);
   },
 
   upgrade(id, after) {

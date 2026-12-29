@@ -5,7 +5,7 @@ A 3D third-person world (Three.js). Walk around town, then train at the gym or r
 ## The world
 - **Moving around:** WASD or arrows to move, **Shift** to sprint (uses stamina; trained top speed, acceleration and endurance all count), **E** to interact. Drag to turn the camera, scroll to zoom. On phones and tablets: a joystick on the left half, drag on the right to look, plus SPRINT and GO buttons.
 - **Stadium** (north of the plaza): a full-size 400m track with stands. The glowing spot at the entrance opens the race menu, and races are run on this track.
-- **Gym** (west): six machines. Walk onto a machine's coloured pad to train or upgrade it.
+- **Gym** (west): six machines. Walk onto a machine's coloured pad to train or upgrade it. The treadmill can also be left on an **AFK run**: no energy cost, 12 Stamina XP a minute times the treadmill tier, and it keeps counting with the tab in the background or the game closed (up to 8 hours a session). Move to stop.
 - **Shop** (east): skins and equipment, with premium kits on display outside.
 - **Time trials:** *Park Loop* (south) and *City Dash* (around the stadium). Run through the rings for gold, silver or bronze coins.
 - **Coins** are scattered around town (+5 each, and they respawn). Joggers do laps of the plaza, park and track.

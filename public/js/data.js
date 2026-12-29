@@ -53,6 +53,8 @@ const ECON = {
   onlineMult: 1.5,
   pbBonus: 20,
   trainSeconds: 20,
+  afkSecPerXP: 5,           // AFK treadmill: 1 Stamina XP every 5s (times the treadmill tier), no energy cost
+  afkMaxHours: 8,           // a session stops earning after this long
 };
 
 const xpNeed = level => 30 + level * 8;
@@ -132,6 +134,22 @@ const Profile = {
     this.save();
     return ups;
   },
+
+  // AFK treadmill: credit the XP earned since the session started, worked out from timestamps so it also
+  // counts while the tab is in the background or the game is closed. Returns { xp, ups } for this call.
+  afkCredit() {
+    const a = this.data.afk;
+    if (!a) return { xp: 0, ups: 0 };
+    const elapsed = Math.min(Date.now() - a.since, ECON.afkMaxHours * 3600e3);
+    const units = Math.floor(elapsed / (ECON.afkSecPerXP * 1000));
+    if (units <= a.units) return { xp: 0, ups: 0 };
+    const mult = TIERS[this.data.equip.treadmill].mult;
+    const xp = Math.floor(units * mult) - Math.floor(a.units * mult);
+    a.units = units;
+    a.xp += xp;
+    return { xp, ups: this.addXP('stamina', xp) };
+  },
+  afkCapped() { return !!this.data.afk && Date.now() - this.data.afk.since >= ECON.afkMaxHours * 3600e3; },
 
   spend(coins) {
     if (this.data.coins < coins) return false;

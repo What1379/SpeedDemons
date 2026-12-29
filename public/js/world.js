@@ -19,6 +19,7 @@ const World = (() => {
   const zones = [];                          // interaction spots
   const coins = [], joggers = [], remotes = new Map();
   let stationMeshes = {}, trialObjs = {}, trial = null, racing = false, nearZone = null;
+  let afk = null;                            // id of the machine the player is idling on
   let miniBg = null, lastPos = 0, particles = null;
 
   const hud = id => document.getElementById(id);
@@ -474,6 +475,28 @@ const World = (() => {
     emitTrail(at.skin, player.x, player.z, player.h, player.v);
   }
 
+  // AFK on a machine: run in place on the treadmill deck until a movement key is pressed.
+  function setAfk(id) {
+    afk = id;
+    const st = stationMeshes.treadmill;
+    if (id) { cancelTrial(); player.x = st.x; player.z = st.z; player.h = Math.PI; }
+    else { player.x = st.x; player.z = st.z + 2.6; player.h = 0; }
+    player.v = 0;
+  }
+  function runAfk(dt) {
+    const j = Input.joy;
+    if (Input.held('w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright') || (j.active && Math.hypot(j.x, j.y) > 0.4)) {
+      App.stopAfk();
+      return;
+    }
+    player.phase += 5 * dt / 2.2;
+    player.stamina = Math.min(100, player.stamina + 10 * dt);
+    const at = player.athlete;
+    at.root.position.set(player.x, 0.2, player.z);
+    at.root.rotation.y = player.h;
+    at.pose(player.phase, 0.65);
+  }
+
   function updateCamera(dt, target, heading, follow) {
     cam.yaw -= Input.look.dx * 0.006;
     cam.pitch = Sim.clamp(cam.pitch + Input.look.dy * 0.004, 0.08, 1.2);
@@ -688,7 +711,7 @@ const World = (() => {
       me.setLook({ skin: skinById(Profile.data.skin), tone: Profile.data.tone });
       me.tone = Profile.data.tone;
     }
-    movePlayer(dt, control);
+    if (afk) runAfk(dt); else movePlayer(dt, control);
     updateCamera(dt, { x: player.x, y: 1.5, z: player.z }, player.h, 0);
     updateCoins(dt);
     updateJoggers(dt);
@@ -698,7 +721,7 @@ const World = (() => {
 
     // nearest interaction spot
     nearZone = null;
-    if (control && !trial) {
+    if (control && !trial && !afk) {
       let best = Infinity;
       for (const z of zones) { const d = Math.hypot(z.x - player.x, z.z - player.z); if (d < z.r && d < best) { best = d; nearZone = z; } }
     }
@@ -714,7 +737,7 @@ const World = (() => {
 
     if (Net.sock && Net.sock.connected && performance.now() - lastPos > 100) {
       lastPos = performance.now();
-      Net.send('pos', { x: +player.x.toFixed(2), z: +player.z.toFixed(2), h: +player.h.toFixed(2), v: +player.v.toFixed(1) });
+      Net.send('pos', { x: +player.x.toFixed(2), z: +player.z.toFixed(2), h: +player.h.toFixed(2), v: afk ? 5 : +player.v.toFixed(1) });
     }
   }
 
@@ -760,7 +783,7 @@ const World = (() => {
   }
 
   return {
-    init, update, render, preview, resize, interact, camPreset, setRacing, cancelTrial, refreshEquipment, setRoster, onWorldStates,
+    init, update, render, preview, resize, interact, camPreset, setRacing, setAfk, cancelTrial, refreshEquipment, setRoster, onWorldStates,
     updateCamera, emitTrail, updateParticles, trackToWorld,
     get scene() { return scene; }, get camera() { return camera; }, get inTrial() { return !!trial; },
     get player() { return player; }, TRIALS,
