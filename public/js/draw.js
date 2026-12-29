@@ -197,5 +197,5 @@ const Draw = (() => {
     ctx.restore();
   }
 
-  return { B, ik, shade, line, runPose, setPose, athlete, emitTrail, trailColor, minimap, shoulderOf };
+  return { B, ik, shade, line, runPose, setPose, athlete, emitTrail, trailColor, minimap, shoulderOf, trackPoint, racePoint, TRACK: { STRAIGHT, R, HALF, LANE_W } };
 })();

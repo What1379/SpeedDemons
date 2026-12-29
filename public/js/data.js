@@ -88,6 +88,7 @@ const Profile = {
     d.pbs ??= {};
     d.races ??= 0;
     d.wins ??= 0;
+    d.trials ??= {};
   },
   save() {
     try { localStorage.setItem(this.KEY, JSON.stringify(this.data)); } catch (e) { /* private mode: progress lasts this session */ }

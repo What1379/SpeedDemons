@@ -9,7 +9,7 @@ const server = http.createServer(app);
 const io = new Server(server, { cors: { origin: "*" } });
 
 app.use(express.static(path.join(__dirname, "public")));
-app.get("/health", (_req, res) => res.json({ ok: true, rooms: rooms.size, players: io.engine.clientsCount }));
+app.get("/health", (_req, res) => res.json({ ok: true, rooms: rooms.size, players: io.engine.clientsCount, town: town.size }));
 
 const QUICK_WAIT_MS = 12000;   // quick matches start this long after the first runner joins
 const COUNTDOWN_MS = 3000;     // matches the client's "on your marks… set… go"
@@ -19,6 +19,7 @@ const SKIN_IDS = ["rookie", "ocean", "forest", "sunset", "classic", "midnight"];
 
 const rooms = new Map();       // code -> room
 const roomOf = new Map();      // socket id -> room code
+const town = new Map();        // socket id -> { id, name, skin, tone, x, z, h, v } for everyone walking around the world
 
 const clampInt = (v, a, b, d) => (Number.isFinite(+v) ? Math.max(a, Math.min(b, Math.round(+v))) : d);
 
@@ -159,6 +160,19 @@ function leaveRoom(socket) {
   }
 }
 
+// ---------------------------------------------------------------- the open world
+function sendRoster() {
+  io.emit("roster", [...town.values()].map(p => ({ id: p.id, name: p.name, skin: p.skin, tone: p.tone })));
+}
+
+// Positions of everyone in town who isn't in a race or lobby, 10 times a second.
+setInterval(() => {
+  if (!town.size) return;
+  const list = [];
+  for (const p of town.values()) if (!roomOf.has(p.id)) list.push([p.id, p.x, p.z, p.h, p.v]);
+  io.emit("w", list);
+}, 100);
+
 // ---------------------------------------------------------------- sockets
 io.on("connection", socket => {
   const err = msg => socket.emit("err", { msg });
@@ -223,8 +237,28 @@ io.on("connection", socket => {
     p.d = Math.max(p.d, room.distance);
   });
 
+  socket.on("hello", profile => {
+    const p = cleanProfile(profile), old = town.get(socket.id);
+    town.set(socket.id, { id: socket.id, name: p.name, skin: p.skin, tone: p.tone, x: old ? old.x : 0, z: old ? old.z : 12, h: old ? old.h : 0, v: 0 });
+    sendRoster();
+  });
+
+  socket.on("pos", data => {
+    const p = town.get(socket.id);
+    if (!p || !data) return;
+    const x = +data.x, z = +data.z, h = +data.h, v = +data.v;
+    if (![x, z, h, v].every(Number.isFinite)) return;
+    p.x = Math.max(-300, Math.min(300, +x.toFixed(2)));
+    p.z = Math.max(-300, Math.min(300, +z.toFixed(2)));
+    p.h = +h.toFixed(2);
+    p.v = Math.max(0, Math.min(MAX_SPEED, +v.toFixed(1)));
+  });
+
   socket.on("leave", () => leaveRoom(socket));
-  socket.on("disconnect", () => leaveRoom(socket));
+  socket.on("disconnect", () => {
+    leaveRoom(socket);
+    if (town.delete(socket.id)) sendRoster();
+  });
 });
 
 const PORT = process.env.PORT || 3000;

@@ -1,6 +1,15 @@
-# SPEED DEMONS: tap-to-sprint racing and training
+# SPEED DEMONS: open-world sprint racing and training
 
-Race 100m, 200m, 400m or 800m against bots or other players. Your stride comes from your fingers: alternate **A** and **D** (or ← →), or tap the screen, in a steady rhythm. Between races, train your athlete in the gym.
+A 3D third-person world (Three.js). Walk around town, then train at the gym or race 100m to 800m in the stadium against bots or other players. On the track, your stride comes from your fingers: alternate **A** and **D** (or ← →), or tap the screen, in a steady rhythm.
+
+## The world
+- **Moving around:** WASD or arrows to move, **Shift** to sprint (uses stamina; trained top speed, acceleration and endurance all count), **E** to interact. Drag to turn the camera, scroll to zoom. On phones and tablets: a joystick on the left half, drag on the right to look, plus SPRINT and GO buttons.
+- **Stadium** (north of the plaza): a full-size 400m track with stands. The glowing spot at the entrance opens the race menu, and races are run on this track.
+- **Gym** (west): six machines. Walk onto a machine's coloured pad to train or upgrade it.
+- **Shop** (east): skins and equipment, with premium kits on display outside.
+- **Time trials:** *Park Loop* (south) and *City Dash* (around the stadium). Run through the rings for gold, silver or bronze coins.
+- **Coins** are scattered around town (+5 each, and they respawn). Joggers do laps of the plaza, park and track.
+- **Other players:** when you play on the hosted server, everyone else in town walks around with you in real time.
 
 ## Running
 - **Faster beat = more speed**, up to 7 steps a second for full top speed. Stepping faster than that adds no speed and burns stamina.
@@ -40,13 +49,15 @@ npm start          # http://localhost:3000
 ```
 Needs Node 18+. `PORT` sets the port. `/health` reports rooms and connections.
 
-If you open `public/index.html` straight from your files, solo races and training work offline. For online play, enter the hosted server's address on the race screen.
+If you open `public/index.html` straight from your files, the world, solo races and training work offline (Three.js is in `public/vendor/`). For online play, enter the hosted server's address in the stadium's race menu.
 
 ## Files
-- `server.js`: Express + Socket.IO server with matchmaking, rooms, server-side bots and results
+- `server.js`: Express + Socket.IO server with town presence, matchmaking, rooms, server-side bots and results
 - `public/js/sim.js`: running physics and bot AI, shared by browser and server
-- `public/js/race.js`: race loop, track view and HUD
+- `public/js/world.js`: the 3D world (buildings, stadium, collisions, camera, coins, trials, joggers, other players, minimap)
+- `public/js/athlete3d.js`: jointed 3D athlete with procedural animation and skins
+- `public/js/race.js`: races on the 3D track, chase camera and HUD
 - `public/js/training.js`: gym mini-games
-- `public/js/draw.js`: athlete figure (IK-posed), minimap
+- `public/js/draw.js`: track geometry, 2D race minimap, 2D athlete (shop previews, mini-games)
 - `public/js/data.js`: skins, stations, economy, saved profile
-- `public/js/main.js`: screens, shop, gym, sound
+- `public/js/main.js`: app flow, panels, shop, sound

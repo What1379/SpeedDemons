@@ -1,4 +1,4 @@
-// Screens, menus, shop, gym, sound and the main loop.
+// App flow: the world is home; places in it open panels (race, gym station, shop). Also sound and the main loop.
 const $ = id => document.getElementById(id);
 const shuffle = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -43,22 +43,25 @@ const Sfx = {
   },
 };
 
+const STATION_ICONS = { treadmill: '🏃', bike: '🚴', squat: '🏋️', pullup: '🤸', deadlift: '💪', sled: '🛷' };
+
 // ------------------------------------------------------------ app
 const App = {
-  screen: null,
+  screen: null,         // 'create' | 'world' | a panel id | 'race' | 'train'
   distance: 100,
   tone: 0,
   shopTab: 'skins',
   lobby: null,
-  lastStation: null,
+  station: null,
 
   init() {
     Input.init();
+    World.init();
     Race.init();
     Training.init();
     addEventListener('pointerdown', () => Sfx.unlock(), { capture: true });
     addEventListener('keydown', () => Sfx.unlock(), { capture: true });
-    addEventListener('resize', () => { if (this.screen === 'race') Race.resize(); if (this.screen === 'train') Training.resize(); });
+    addEventListener('resize', () => { World.resize(); Race.resize(); if (this.screen === 'train') Training.resize(); });
     document.addEventListener('click', e => { if (e.target.closest('button')) Sfx.play('click'); });
 
     // create
@@ -67,16 +70,20 @@ const App = {
     $('createBtn').onclick = () => this.createAthlete();
     $('nameInput').onkeydown = e => { if (e.key === 'Enter') this.createAthlete(); };
 
-    // menu
-    $('goRace').onclick = () => this.showRaceSelect();
-    $('goGym').onclick = () => this.showGym();
-    $('goShop').onclick = () => this.showShop();
+    // world HUD
     $('muteBtn').onclick = () => { Sfx.muted = !Sfx.muted; $('muteBtn').textContent = Sfx.muted ? '🔇' : '🔊'; };
+    $('profileBtn').onclick = () => this.openProfile();
+    $('actBtn').onclick = () => World.interact();
+    const sprint = $('sprintBtn');
+    sprint.addEventListener('pointerdown', e => { e.preventDefault(); Input.sprintHeld = true; });
+    for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) sprint.addEventListener(ev, () => { Input.sprintHeld = false; });
+    document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => this.closePanels());
+
+    // profile
     $('renameBtn').onclick = () => {
       const n = prompt('New athlete name', Profile.data.name);
-      if (n && n.trim()) { Profile.data.name = n.trim().slice(0, 16); Profile.save(); this.showMenu(); }
+      if (n && n.trim()) { Profile.data.name = n.trim().slice(0, 16); Profile.save(); this.sayHello(); this.openProfile(); }
     };
-    document.querySelectorAll('[data-back]').forEach(b => b.onclick = () => this.showMenu());
 
     // race select
     $('distRow').onclick = e => { const b = e.target.closest('[data-dist]'); if (b) { this.distance = +b.dataset.dist; this.markDistance(); } };
@@ -85,44 +92,60 @@ const App = {
     $('createRoomBtn').onclick = () => this.goOnline('create');
     $('joinBtn').onclick = () => this.goOnline('join');
     $('codeInput').oninput = e => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); };
-    const onHttp = /^https?:$/.test(location.protocol);
-    $('serverRow').hidden = onHttp;
+    $('serverRow').hidden = /^https?:$/.test(location.protocol);
     try { $('serverInput').value = localStorage.getItem('sd_server') || ''; } catch (e) { /* none saved */ }
 
     // lobby
     $('lobbyStart').onclick = () => Net.send('startRoom');
-    $('lobbyLeave').onclick = () => { Net.send('leave'); this.lobby = null; this.showRaceSelect(); };
+    $('lobbyLeave').onclick = () => { Net.send('leave'); this.lobby = null; this.openRaceSelect(); };
 
     // race
     $('quitRace').onclick = () => this.confirmQuitRace();
+    $('againBtn').onclick = () => this.openRaceSelect();
 
-    // results
-    $('againBtn').onclick = () => this.showRaceSelect();
-    $('resGym').onclick = () => this.showGym();
-    $('resMenu').onclick = () => this.showMenu();
-
-    // training
+    // gym station
+    $('stTrain').onclick = () => this.train(this.station);
+    $('stUpgrade').onclick = () => this.upgrade(this.station.id, () => this.openStation(this.station));
     $('quitTrain').onclick = () => this.quitTraining();
-    $('trainAgain').onclick = () => this.train(this.lastStation);
-    $('trainBack').onclick = () => this.showGym();
+    $('trainAgain').onclick = () => this.train(this.station);
 
     // shop tabs
     $('shopTabs').onclick = e => { const b = e.target.closest('[data-tab]'); if (b) { this.shopTab = b.dataset.tab; this.renderShop(); } };
 
     setInterval(() => this.refreshBar(), 1000);
-    if (Profile.load()) this.showMenu(); else this.show('create');
     this.markTone();
+    if (Profile.load()) { this.enterWorld(); this.connectWorld(); }
+    else this.show('create');
     requestAnimationFrame(t => this.loop(t));
   },
 
   show(id) {
     document.querySelectorAll('.screen').forEach(s => { s.hidden = s.id !== id; });
+    const prev = this.screen;
     this.screen = id;
-    $('topbar').hidden = ['create', 'race', 'train'].includes(id);
-    if (id !== 'race') Race.stop();
+    const inWorld = !['create', 'race', 'train'].includes(id);
+    $('worldHud').hidden = !inWorld;
+    $('worldHud').classList.toggle('dim', id !== 'world');
+    $('worldCanvas').style.visibility = id === 'train' ? 'hidden' : 'visible';
+    if (id !== 'race' && prev === 'race') Race.stop();
     if (id !== 'train') Training.stop();
-    if (!['race', 'train'].includes(id)) Input.handler = { back: () => this.showMenu() };
+    if (id === 'world') {
+      Input.handler = {
+        interact: () => World.interact(),
+        profile: () => this.openProfile(),
+        back: () => {
+          if (World.inTrial) { if (confirm('Abandon this time trial?')) World.cancelTrial(); }
+          else this.openProfile();
+        },
+      };
+    } else if (inWorld) Input.handler = { back: () => this.closePanels() };
     this.refreshBar();
+  },
+
+  enterWorld() { this.show('world'); },
+  closePanels() {
+    if (this.lobby) { Net.send('leave'); this.lobby = null; }
+    this.show('world');
   },
 
   toast(msg, bad) {
@@ -134,13 +157,34 @@ const App = {
     this.toastTimer = setTimeout(() => { t.hidden = true; }, 3200);
   },
 
+  floatText(text) {
+    const el = document.createElement('div');
+    el.className = 'float-text';
+    el.textContent = text;
+    document.body.appendChild(el);
+    setTimeout(() => el.remove(), 1200);
+  },
+
   refreshBar() {
     if (!Profile.data) return;
     $('barCoins').textContent = Profile.data.coins;
     const e = Profile.energy(), next = Profile.secondsToNextEnergy();
     $('barEnergy').textContent = `${e}/${ECON.energyMax}`;
     $('barEnergyNext').textContent = next ? `+1 in ${next}s` : 'full';
-    $('barName').textContent = Profile.data.name;
+    $('barName').textContent = `${Profile.data.name} · Lv ${Profile.level()}`;
+  },
+
+  // ---------------------------------------------------------- online presence
+  async connectWorld() {
+    if (!/^https?:$/.test(location.protocol)) return;   // opened from a file: online starts from the race panel
+    try { await Net.connect(); } catch (e) { return; }
+  },
+  sayHello() { if (Profile.data) Net.send('hello', Profile.public()); },
+  onRoster(list) {
+    World.setRoster(list, Net.sock && Net.sock.id);
+    const others = list.length - 1;
+    $('onlineCount').hidden = others < 1;
+    $('onlineCount').textContent = `🌍 ${others} other${others === 1 ? '' : 's'} in town`;
   },
 
   // ---------------------------------------------------------- create
@@ -151,25 +195,16 @@ const App = {
     const name = $('nameInput').value.trim().slice(0, 16);
     if (!name) { this.toast('Give your athlete a name', true); $('nameInput').focus(); return; }
     Profile.create(name, this.tone);
-    this.toast(`Welcome to the track, ${name}!`);
-    this.showMenu();
+    this.toast(`Welcome to town, ${name}! Head north to the stadium, or train at the gym.`);
+    World.camPreset(Math.PI, 0.32, 6.5);
+    this.enterWorld();
+    this.connectWorld();
   },
 
-  // ---------------------------------------------------------- menu
-  showMenu() {
-    if (this.lobby) { Net.send('leave'); this.lobby = null; }
-    this.show('menu');
+  // ---------------------------------------------------------- profile
+  attrRows(only) {
     const d = Profile.data;
-    $('menuName').textContent = d.name;
-    $('menuLevel').textContent = `Level ${Profile.level()} · ${d.races} races · ${d.wins} wins`;
-    $('menuAttrs').innerHTML = this.attrRows();
-    $('menuPBs').innerHTML = Sim.DISTANCES.map(L =>
-      `<div class="pb"><span>${L}m</span><b>${d.pbs[L] ? d.pbs[L].toFixed(2) + 's' : '—'}</b></div>`).join('');
-  },
-
-  attrRows() {
-    const d = Profile.data;
-    return Object.entries(ATTRS).map(([k, a]) => {
+    return Object.entries(ATTRS).filter(([k]) => !only || k === only).map(([k, a]) => {
       const lvl = d.attrs[k], need = xpNeed(lvl), pct = lvl >= Sim.MAX_LEVEL ? 100 : d.xp[k] / need * 100;
       return `<div class="attr">
         <div class="attr-head"><span style="color:${a.color}">${a.name}</span><b>Lv ${lvl}</b></div>
@@ -180,8 +215,19 @@ const App = {
     }).join('');
   },
 
+  openProfile() {
+    const d = Profile.data;
+    this.show('profile');
+    $('pfName').textContent = d.name;
+    $('pfLevel').textContent = `Level ${Profile.level()} · ${d.races} races · ${d.wins} wins`;
+    $('pfAttrs').innerHTML = this.attrRows();
+    $('pfPBs').innerHTML = Sim.DISTANCES.map(L =>
+      `<div class="pb"><span>${L}m</span><b>${d.pbs[L] ? d.pbs[L].toFixed(2) + 's' : '—'}</b></div>`).join('') +
+      World.TRIALS.map(t => `<div class="pb"><span>${t.name}</span><b>${d.trials && d.trials[t.id] ? d.trials[t.id].toFixed(1) + 's' : '—'}</b></div>`).join('');
+  },
+
   // ---------------------------------------------------------- racing
-  showRaceSelect() {
+  openRaceSelect() {
     this.show('raceSelect');
     this.markDistance();
     $('onlineStatus').textContent = '';
@@ -200,8 +246,8 @@ const App = {
   startSolo() {
     const lvl = Profile.level();
     const names = shuffle(Sim.BOT_NAMES).slice(0, Sim.LANES - 1);
-    const lanes = [Math.random() < 0.5 ? 3 : 4, ...shuffle([1, 2, 3, 4, 5, 6])];
-    const myLane = lanes[0], others = lanes.slice(1).filter(l => l !== myLane);
+    const myLane = Math.random() < 0.5 ? 3 : 4;
+    const others = shuffle([1, 2, 3, 4, 5, 6].filter(l => l !== myLane));
     const runners = [{ id: 'you', ...Profile.public(), lane: myLane, you: true }];
     names.forEach((name, i) => runners.push({
       id: 'bot' + i, name, bot: true, lane: others[i],
@@ -261,17 +307,19 @@ const App = {
   },
 
   onDisconnect() {
+    World.setRoster([], null);
+    $('onlineCount').hidden = true;
     if (this.screen === 'lobby' || (this.screen === 'race' && Race.mode === 'online')) {
       this.lobby = null;
-      this.showMenu();
+      this.closePanels();
       this.toast('Lost connection to the server', true);
     }
   },
 
   confirmQuitRace() {
     if (!confirm('Leave the race? You will not earn anything for it.')) return;
-    Net.send('leave');
-    this.showMenu();
+    if (Race.mode === 'online') Net.send('leave');
+    this.closePanels();
   },
 
   raceResults({ L, mode, list }) {
@@ -303,30 +351,30 @@ const App = {
     if (coins) setTimeout(() => Sfx.play('coin'), 300);
   },
 
+  trialResults(r) {
+    this.show('trialResults');
+    const names = { gold: '🥇 Gold', silver: '🥈 Silver', bronze: '🥉 Bronze', none: 'Finished' };
+    $('tqTitle').textContent = `${r.trial.name}: ${names[r.medal]}`;
+    $('tqTime').textContent = r.time.toFixed(1) + 's';
+    $('tqInfo').innerHTML = `${r.pb ? '⭐ New best time! ' : `Best ${r.best.toFixed(1)}s · `}🥇 ${r.trial.gold.toFixed(0)}s · 🥈 ${r.trial.silver.toFixed(0)}s · 🥉 ${r.trial.bronze.toFixed(0)}s`;
+    $('tqCoins').textContent = `+${r.coins} 🪙`;
+    setTimeout(() => Sfx.play('coin'), 300);
+  },
+
   // ---------------------------------------------------------- gym
-  showGym() {
-    this.show('gym');
-    $('gymAttrs').innerHTML = this.attrRows();
-    $('gymStations').innerHTML = STATIONS.map(s => {
-      const a = ATTRS[s.attr], lvl = Profile.data.equip[s.id], tier = TIERS[lvl], next = TIERS[lvl + 1];
-      return `<div class="station">
-        <div class="station-head">
-          <h3>${STATION_ICONS[s.id]} ${s.name}</h3>
-          <span class="chip" style="background:${a.color}">${a.name}</span>
-        </div>
-        <p>${s.desc}</p>
-        <div class="tier"><span style="color:${tier.color}">● ${tier.name} equipment</span> <small>×${tier.mult} XP</small></div>
-        <div class="station-actions">
-          <button class="btn primary" data-train="${s.id}">Train · ${ECON.trainCost}⚡</button>
-          ${next ? `<button class="btn" data-upgrade="${s.id}">Upgrade to ${next.name} · ${next.cost}🪙</button>` : '<span class="maxed">Top tier</span>'}
-        </div>
-      </div>`;
-    }).join('');
-    $('gymStations').onclick = e => {
-      const t = e.target.closest('[data-train]'), u = e.target.closest('[data-upgrade]');
-      if (t) this.train(STATIONS.find(s => s.id === t.dataset.train));
-      if (u) this.upgrade(u.dataset.upgrade, () => this.showGym());
-    };
+  openStation(s) {
+    this.station = s;
+    this.show('station');
+    const a = ATTRS[s.attr], lvl = Profile.data.equip[s.id], tier = TIERS[lvl], next = TIERS[lvl + 1];
+    $('stTitle').textContent = `${STATION_ICONS[s.id]} ${s.name}`;
+    $('stChip').textContent = a.name;
+    $('stChip').style.background = a.color;
+    $('stDesc').textContent = s.desc;
+    $('stTier').innerHTML = `<span style="color:${tier.color}">● ${tier.name} equipment</span> <small>×${tier.mult} XP</small>`;
+    $('stAttr').innerHTML = this.attrRows(s.attr);
+    $('stTrain').textContent = `Train · ${ECON.trainCost}⚡`;
+    $('stUpgrade').hidden = !next;
+    if (next) $('stUpgrade').textContent = `Upgrade to ${next.name} (×${next.mult} XP) · ${next.cost}🪙`;
   },
 
   upgrade(id, after) {
@@ -335,6 +383,7 @@ const App = {
     if (!Profile.spend(next.cost)) { this.toast(`You need ${next.cost - Profile.data.coins} more coins. Win some races!`, true); return; }
     Profile.data.equip[id]++;
     Profile.save();
+    World.refreshEquipment();
     Sfx.play('coin');
     this.toast(`${STATIONS.find(s => s.id === id).name} upgraded to ${next.name}!`);
     after();
@@ -348,7 +397,7 @@ const App = {
       return;
     }
     Profile.addEnergy(-ECON.trainCost);
-    this.lastStation = station;
+    this.station = station;
     this.show('train');
     const hints = {
       rhythm: Input.isTouch ? 'Tap in a steady rhythm to keep the needle in the green' : 'Alternate A and D to keep the needle in the green',
@@ -361,7 +410,7 @@ const App = {
 
   quitTraining() {
     if (!confirm('Stop this session? The energy is already spent.')) return;
-    this.showGym();
+    this.openStation(this.station);
   },
 
   trainResults(r) {
@@ -377,7 +426,7 @@ const App = {
   },
 
   // ---------------------------------------------------------- shop
-  showShop() { this.show('shop'); this.renderShop(); },
+  openShop() { this.show('shop'); this.renderShop(); },
 
   renderShop() {
     document.querySelectorAll('#shopTabs [data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === this.shopTab));
@@ -418,11 +467,11 @@ const App = {
       if (buy) {
         const s = skinById(buy.dataset.buy);
         if (!Profile.spend(s.price)) { this.toast(`You need ${s.price - d.coins} more coins`, true); return; }
-        d.owned.push(s.id); d.skin = s.id; Profile.save();
+        d.owned.push(s.id); d.skin = s.id; Profile.save(); this.sayHello();
         Sfx.play('coin'); this.toast(`${s.name} unlocked and equipped!`);
         this.renderShop();
       }
-      if (eq) { d.skin = eq.dataset.equip; Profile.save(); this.renderShop(); }
+      if (eq) { d.skin = eq.dataset.equip; Profile.save(); this.sayHello(); this.renderShop(); }
       if (up) this.upgrade(up.dataset.upgrade, () => this.renderShop());
     };
     this.refreshBar();
@@ -436,31 +485,20 @@ const App = {
       // small fixed steps keep the physics identical at any frame rate
       let left = dt;
       while (left > 1e-6) { const h = Math.min(1 / 120, left); Race.update(h); left -= h; }
-      Race.render();
+      Race.render(dt);
+      World.render();
     } else if (this.screen === 'train') {
       Training.update(dt);
       Training.render();
-    } else if (this.screen === 'menu' || this.screen === 'create') {
-      this.drawPreview(this.screen === 'menu' ? $('previewCanvas') : $('createCanvas'), now / 1000);
+    } else if (this.screen === 'create') {
+      World.preview(dt, { skin: skinById('rookie'), tone: this.tone });
+      World.render();
+    } else {
+      World.update(dt, this.screen === 'world');
+      World.render();
     }
     requestAnimationFrame(t => this.loop(t));
   },
-
-  drawPreview(c, t) {
-    const dpr = Math.min(2, devicePixelRatio || 1), w = c.clientWidth, h = c.clientHeight;
-    if (!w) return;
-    if (c.width !== Math.round(w * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
-    const g = c.getContext('2d');
-    g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    g.clearRect(0, 0, w, h);
-    g.fillStyle = '#c1502e'; g.fillRect(0, h * 0.86, w, h * 0.14);
-    g.fillStyle = 'rgba(255,255,255,0.7)';
-    for (let x = -((t * 120) % 60); x < w; x += 60) g.fillRect(x, h * 0.86, 3, h * 0.14);
-    const d = Profile.data, skin = skinById(d ? d.skin : 'rookie');
-    Draw.athlete(g, w * 0.45, h * 0.88, h * 0.4, Draw.runPose(t * 1.6, 0.85), { skin, tone: d ? d.tone : this.tone });
-  },
 };
-
-const STATION_ICONS = { treadmill: '🏃', bike: '🚴', squat: '🏋️', pullup: '🤸', deadlift: '💪', sled: '🛷' };
 
 addEventListener('DOMContentLoaded', () => App.init());

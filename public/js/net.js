@@ -31,6 +31,9 @@ const Net = {
     try { localStorage.setItem('sd_server', url); } catch (e) { /* not saved */ }
     const s = io(url, { transports: ['websocket', 'polling'], timeout: 8000 });
     this.sock = s; this.url = url;
+    s.on('connect', () => App.sayHello());
+    s.on('roster', list => App.onRoster(list));
+    s.on('w', list => World.onWorldStates(list));
     s.on('lobby', d => App.onLobby(d));
     s.on('start', d => App.onOnlineStart(d));
     s.on('s', list => Race.onStates(list));
